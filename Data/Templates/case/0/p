@@ -142,6 +142,8 @@ boundaryField
 %:open
 %{%(boundaries/%(0%)/BoundarySubType%)
 %:farField
+%{%(solver/SolverName%)
+%:hisa
     %(0%)
     {
         type        characteristicFarfieldPressure;
@@ -150,6 +152,13 @@ boundaryField
         T           %(boundaries/%(0%)/Temperature%);
         value       $internalField;
     }
+%:default
+    %(0%)
+    {
+        type        freestreamPressure;
+        freestreamValue uniform %(boundaries/%(0%)/KinematicPressure%);
+    }
+%}
 %:totalPressureOpening
     %(0%)
     {

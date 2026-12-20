@@ -76,6 +76,7 @@ class CfdCaseWriterFoam:
         self.settings = None
         self.SnappySettings = None
 
+    @staticmethod
     def reThetatFromIntensity(I_percent):
         """ Langtry & Menter (2009) transition-onset momentum-thickness Reynolds
         number at zero pressure gradient (F(lambda) = 1), with clipping as
@@ -563,6 +564,16 @@ class CfdCaseWriterFoam:
                     alphas_new[alpha_name] = alpha
                     sum_alpha += alpha
             initial_values['VolumeFractions'] = alphas_new
+
+        solver_name = settings['solver']['SolverName']
+        if initial_values['PotentialFlowP'] and solver_name in [
+                'buoyantSimpleFoam', 'buoyantPimpleFoam', 'interFoam', 'multiphaseInterFoam']:
+            # Potential-flow pressure initialisation is only meaningful for the
+            # pressure-based solvers that solve p directly.  Fall back to the
+            # specified/outlet pressure for buoyant and free-surface solvers.
+            initial_values['PotentialFlowP'] = False
+            cfdMessage("Potential-flow pressure initialisation is not supported for {}; "
+                       "using the specified/outlet pressure instead.\n".format(solver_name))
 
         if initial_values['PotentialFlow']:
             if settings['solver']['SolverName'] in ['SRFSimpleFoam']:

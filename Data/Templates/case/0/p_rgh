@@ -58,12 +58,21 @@ boundaryField
 %[0/_boundary_fixedFluxPressure%]
 %}
 %:open
+%{%(boundaries/%(0%)/BoundarySubType%)
+%:farField
+    %(0%)
+    {
+        type        freestreamPressure;
+        freestreamValue uniform %(boundaries/%(0%)/Pressure%);
+    }
+%:default
     %(0%)
     {
         type        totalPressure;
         p0          uniform %(boundaries/%(0%)/Pressure%);
         value       $internalField;
     }
+%}
 %:constraint
 %[0/_boundary_constraint%]
 %:baffle

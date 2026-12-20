@@ -192,6 +192,8 @@ boundaryField
 %:open
 %{%(boundaries/%(0%)/BoundarySubType%)
 %:farField
+%{%(solver/SolverName%)
+%:hisa
     %(0%)
     {
         type        characteristicFarfieldVelocity;
@@ -200,6 +202,13 @@ boundaryField
         T           %(boundaries/%(0%)/Temperature%);
         value       $internalField;
     }
+%:default
+    %(0%)
+    {
+        type        freestreamVelocity;
+        freestreamValue uniform ( %(boundaries/%(0%)/Ux%) %(boundaries/%(0%)/Uy%) %(boundaries/%(0%)/Uz%) );
+    }
+%}
 %:default
 %{%(solver/SolverName%)
 %:hisa
