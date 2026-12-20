@@ -58,21 +58,43 @@ class TaskPanelCfdInitialiseInternalFlowField:
         self.form.comboFluid.currentIndexChanged.connect(self.comboFluidChanged)
         self.form.inputVolumeFraction.valueChanged.connect(self.inputVolumeFractionChanged)
 
+        self.high_mach = self.physicsModel.Flow == 'HighMachCompressible'
         self.form.radioButtonPotentialFlowU.setToolTip(
             "Initialise the velocity field using an incompressible, potential "
             "(irrotational) flow assumption.")
         self.form.radioButtonPotentialFlowP.setToolTip(
             "Initialise the pressure field using an incompressible, potential "
             "(irrotational) flow assumption.")
+        if self.high_mach:
+            for rb in (self.form.radioButtonPotentialFlowU, self.form.radioButtonPotentialFlowP):
+                rb.setToolTip(
+                    "Potential-flow initialisation is not available for high-Mach "
+                    "compressible flow; use inlet/far-field or specified values.")
 
         self.alphas = {}
         self.load()
 
     def load(self):
-        potential_u = self.obj.PotentialFlow
-        potential_p = self.obj.PotentialFlowP
+        high_mach = self.high_mach
+        potential_u = self.obj.PotentialFlow and not high_mach
+        potential_p = self.obj.PotentialFlowP and not high_mach
         use_inlet_U = self.obj.UseInletUValues
         use_outlet_P = self.obj.UseOutletPValue
+        fallback_u = None
+        fallback_p = None
+        if high_mach and (self.obj.PotentialFlow or self.obj.PotentialFlowP):
+            # Documents created before potential flow was disabled for high-Mach
+            # flow may still have potential flow selected.  Fall back to the
+            # far-field/inlet values where a suitable boundary exists.
+            farfield = next((b for b in self.boundaries if b.BoundarySubType == 'farField'), None)
+            fb_u = farfield or next((b for b in self.boundaries if b.BoundaryType in ['inlet', 'open']), None)
+            fb_p = farfield or next((b for b in self.boundaries if b.BoundaryType in ['outlet', 'inlet', 'open']), None)
+            if fb_u is not None:
+                use_inlet_U = True
+                fallback_u = fb_u
+            if fb_p is not None:
+                use_outlet_P = True
+                fallback_p = fb_p
         if potential_u:
             self.form.radioButtonPotentialFlowU.toggle()
         elif use_inlet_U:
@@ -131,8 +153,16 @@ class TaskPanelCfdInitialiseInternalFlowField:
                 self.form.comboBoundaryP.addItem(b.Label, b.Name)
         if self.obj.BoundaryU is not None:
             self.form.comboBoundaryU.setCurrentIndex(self.form.comboBoundaryU.findData(self.obj.BoundaryU.Name))
+        elif fallback_u is not None:
+            idx = self.form.comboBoundaryU.findData(fallback_u.Name)
+            if idx >= 0:
+                self.form.comboBoundaryU.setCurrentIndex(idx)
         if self.obj.BoundaryP is not None:
             self.form.comboBoundaryP.setCurrentIndex(self.form.comboBoundaryP.findData(self.obj.BoundaryP.Name))
+        elif fallback_p is not None:
+            idx = self.form.comboBoundaryP.findData(fallback_p.Name)
+            if idx >= 0:
+                self.form.comboBoundaryP.setCurrentIndex(idx)
         if self.obj.BoundaryT is not None:
             self.form.comboBoundaryT.setCurrentIndex(self.form.comboBoundaryT.findData(self.obj.BoundaryT.Name))
         if self.obj.BoundaryTurb is not None:
@@ -176,8 +206,10 @@ class TaskPanelCfdInitialiseInternalFlowField:
         self.form.comboBoundaryTurb.setVisible(use_inlet_turb)
 
         potlU = self.form.radioButtonPotentialFlowU.isChecked()
-        self.form.radioButtonPotentialFlowP.setEnabled(potlU)
-        if self.form.radioButtonPotentialFlowP.isChecked() and not potlU:
+        self.form.radioButtonPotentialFlowU.setEnabled(not self.high_mach)
+        pfp_enabled = (not self.high_mach) and potlU
+        self.form.radioButtonPotentialFlowP.setEnabled(pfp_enabled)
+        if self.form.radioButtonPotentialFlowP.isChecked() and not pfp_enabled:
             self.form.radioButtonSpecifyValuesP.toggle()
 
         self.form.kEpsilonFrame.setVisible(False)
@@ -233,8 +265,9 @@ class TaskPanelCfdInitialiseInternalFlowField:
         doc = FreeCADGui.getDocument(self.obj.Document)
         doc.resetEdit()
 
-        # Velocity
-        storeIfChanged(self.obj, 'PotentialFlow', self.form.radioButtonPotentialFlowU.isChecked())
+        # Velocity (potential flow is not available for high-Mach compressible flow)
+        storeIfChanged(self.obj, 'PotentialFlow',
+                       False if self.high_mach else self.form.radioButtonPotentialFlowU.isChecked())
         storeIfChanged(self.obj, 'UseInletUValues', self.form.radioButtonUseInletValuesU.isChecked())
         storeIfChanged(self.obj, 'Ux', getQuantity(self.form.Ux))
         storeIfChanged(self.obj, 'Uy', getQuantity(self.form.Uy))
@@ -242,7 +275,8 @@ class TaskPanelCfdInitialiseInternalFlowField:
 
         # Pressure
         storeIfChanged(self.obj, 'UseOutletPValue', self.form.radioButtonUseInletValuesP.isChecked())
-        storeIfChanged(self.obj, 'PotentialFlowP', self.form.radioButtonPotentialFlowP.isChecked())
+        storeIfChanged(self.obj, 'PotentialFlowP',
+                       False if self.high_mach else self.form.radioButtonPotentialFlowP.isChecked())
         storeIfChanged(self.obj, 'Pressure', getQuantity(self.form.pressure))
 
         # Multiphase
