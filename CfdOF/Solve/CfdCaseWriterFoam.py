@@ -76,6 +76,7 @@ class CfdCaseWriterFoam:
         self.settings = None
         self.SnappySettings = None
 
+    @staticmethod
     def reThetatFromIntensity(I_percent):
         """ Langtry & Menter (2009) transition-onset momentum-thickness Reynolds
         number at zero pressure gradient (F(lambda) = 1), with clipping as
@@ -540,10 +541,75 @@ class CfdCaseWriterFoam:
     def processReferenceFrames(self):
         pass
 
+    def processFarFieldInitialisation(self):
+        """Initialise unspecified fields from a farField boundary.
+
+        For HighMachCompressible (HiSA), potential-flow initialisation is
+        disabled: potentialFoam is incompressible and has no fluidThermo, so it
+        aborts on HiSA's characteristicFarfield* boundary conditions; potential
+        flow is also not a meaningful initial guess across shocks.  Unspecified
+        initial values are taken from the far-field boundary instead.
+        """
+        settings = self.settings
+        initial_values = settings['initialValues']
+        physics = settings['physics']
+        high_mach = physics['Flow'] == 'HighMachCompressible'
+        potential_requested = initial_values['PotentialFlow'] or initial_values['PotentialFlowP']
+        if high_mach:
+            initial_values['PotentialFlow'] = False
+            initial_values['PotentialFlowP'] = False
+
+        farfield = next((bc for bc in self.bc_group if bc.BoundarySubType == 'farField'), None)
+        used_farfield = False
+        if farfield is not None:
+            # Velocity: use far-field values if the user left the default zero
+            # velocity and has not selected an inlet boundary.
+            if not initial_values['UseInletUValues'] and all(
+                    abs(initial_values[k]) < 1e-12 for k in ('Ux', 'Uy', 'Uz')):
+                initial_values['UseInletUValues'] = True
+                initial_values['BoundaryU'] = farfield
+                used_farfield = True
+            elif initial_values['UseInletUValues'] and initial_values['BoundaryU'] is None:
+                initial_values['BoundaryU'] = farfield
+                used_farfield = True
+
+            # Pressure: UseOutletPValue defaults to True; if the user has not
+            # picked a boundary for it, fall back to the far field.
+            if initial_values['UseOutletPValue'] and initial_values['BoundaryP'] is None:
+                initial_values['BoundaryP'] = farfield
+                used_farfield = True
+
+            # Temperature: default 293 K means "not explicitly set"; copy the
+            # far-field static temperature in that case.
+            if (physics['Flow'] != 'Isothermal'
+                    and not initial_values['UseInletTemperatureValue']
+                    and abs(initial_values['Temperature'] - 293.0) < 1e-9):
+                initial_values['UseInletTemperatureValue'] = True
+                initial_values['BoundaryT'] = farfield
+                used_farfield = True
+
+            # Turbulence: default k=0.01 m2/s2, omega=1 1/s means "not explicitly set".
+            if (physics['TurbulenceModel'] is not None
+                    and not initial_values['UseInletTurbulenceValues']
+                    and abs(initial_values['k'] - 0.01) < 1e-12
+                    and abs(initial_values['omega'] - 1.0) < 1e-12):
+                initial_values['UseInletTurbulenceValues'] = True
+                initial_values['BoundaryTurb'] = farfield
+                used_farfield = True
+
+        if high_mach and (potential_requested or used_farfield):
+            msg = "High-Mach initialisation: potential flow disabled"
+            if farfield is not None:
+                msg += "; using far-field boundary '{}' for unspecified initial values".format(farfield.Label)
+            cfdMessage(msg + ".\n")
+        elif used_farfield:
+            cfdMessage("Using far-field boundary '{}' for unspecified initial values.\n".format(farfield.Label))
+
     def processInitialConditions(self):
         """ Do any required computations before case build. Boundary conditions must be processed first. """
         settings = self.settings
         initial_values = settings['initialValues']
+        self.processFarFieldInitialisation()
         # NOTE: KinematicPressure is derived from initial_values['Pressure'] at the
         # end of this function, after the 'Copy pressure' block below has had a
         # chance to replace Pressure with the value taken from the outlet boundary.

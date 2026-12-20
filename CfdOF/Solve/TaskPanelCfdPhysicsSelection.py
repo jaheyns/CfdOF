@@ -218,6 +218,14 @@ class TaskPanelCfdPhysicsSelection:
         elif not self.form.checkBoxIsothermal.isChecked():
             if self.form.checkBoxHighMach.isChecked():
                 storeIfChanged(self.obj, 'Flow', 'HighMachCompressible')
+                # Potential-flow initialisation is not valid for HiSA/high-Mach
+                # flow (potentialFoam has no fluidThermo and ignores shocks).
+                analysis = CfdTools.getParentAnalysisObject(self.obj) or CfdTools.getActiveAnalysis()
+                if analysis:
+                    init = CfdTools.getInitialConditions(analysis)
+                    if init:
+                        storeIfChanged(init, 'PotentialFlow', False)
+                        storeIfChanged(init, 'PotentialFlowP', False)
             else:
                 storeIfChanged(self.obj, 'Flow', 'NonIsothermal')
 
