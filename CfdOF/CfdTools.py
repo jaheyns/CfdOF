@@ -1233,7 +1233,8 @@ def checkCfdDependencies(msgFn):
             gmshversion = runFoamCommand('"' + translatePath(gmsh_exe) + '"' + " -version")[2]
         except (OSError, subprocess.CalledProcessError):
             msgFn("gmsh could not be run from OpenFOAM environment")
-        if getFoamRuntime() == "MinGW":
+        runtime = getFoamRuntime()
+        if runtime == "MinGW" or (runtime.startswith("BlueCFD") and not gmshversion.strip()):
             # For some reason the output of gmsh -version gets lost when running via the command prompt, so try to run
             # directly to get hold of this
             from PySide.QtCore import QProcess, QTextStream
@@ -1251,12 +1252,17 @@ def checkCfdDependencies(msgFn):
             gmshversion = gmshversion[-1]
         msgFn("gmsh version: " + gmshversion)
         versionlist = gmshversion.split(".")
-        if int(versionlist[0]) < CfdDependencyData.GMSH_MAJOR_VERSION_REQUIRED or \
-            (int(versionlist[0]) == CfdDependencyData.GMSH_MAJOR_VERSION_REQUIRED and \
-             int(versionlist[1]) < CfdDependencyData.GMSH_MINOR_VERSION_REQUIRED):
-            msgFn("gmsh version is older than minimum required ({}.{})".format( 
-                  CfdDependencyData.GMSH_MAJOR_VERSION_REQUIRED,
-                  CfdDependencyData.GMSH_MINOR_VERSION_REQUIRED))
+        try:
+            gmsh_major, gmsh_minor = int(versionlist[0]), int(versionlist[1])
+        except (ValueError, IndexError):
+            msgFn("Unable to determine gmsh version")
+        else:
+            if gmsh_major < CfdDependencyData.GMSH_MAJOR_VERSION_REQUIRED or \
+                (gmsh_major == CfdDependencyData.GMSH_MAJOR_VERSION_REQUIRED and \
+                 gmsh_minor < CfdDependencyData.GMSH_MINOR_VERSION_REQUIRED):
+                msgFn("gmsh version is older than minimum required ({}.{})".format(
+                      CfdDependencyData.GMSH_MAJOR_VERSION_REQUIRED,
+                      CfdDependencyData.GMSH_MINOR_VERSION_REQUIRED))
 
     msgFn("Completed CFD dependency check")
 
