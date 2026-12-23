@@ -28,6 +28,7 @@
 
 import FreeCAD
 import FreeCADGui
+from PySide import QtCore
 
 from CfdOF import CfdAnalysis as CfdAnalysis
 from CfdOF.Solve import CfdSolverFoam
@@ -43,6 +44,7 @@ from CfdOF.Solve import CfdRunnableFoam
 
 import tempfile
 import unittest
+from unittest import mock
 import os
 import shutil
 
@@ -64,6 +66,41 @@ test_file_dir = os.path.join(home_path, 'Data', 'TestFiles')
 
 def fccPrint(message):
     FreeCAD.Console.PrintMessage('{} \n'.format(message))
+
+
+class GmshDependencyCheckTest(unittest.TestCase):
+    """ Gmsh section of the dependency checker, with OpenFOAM and ParaView mocked out """
+
+    def checkDependencies(self, runtime, foam_output, direct_output=b""):
+        process = mock.MagicMock()
+        process.waitForFinished.return_value = True
+        process.readAllStandardOutput.return_value = QtCore.QByteArray(direct_output)
+        process.readAllStandardError.return_value = QtCore.QByteArray()
+        messages = []
+        with mock.patch.object(CfdTools, 'getFoamRuntime', return_value=runtime), \
+                mock.patch.object(CfdTools, 'getFoamDir', side_effect=IOError("not installed")), \
+                mock.patch.object(CfdTools, 'getParaviewExecutable', return_value=None), \
+                mock.patch.object(CfdTools, 'getGmshExecutable', return_value="gmsh"), \
+                mock.patch.object(CfdTools, 'runFoamCommand', return_value=("", "", foam_output)), \
+                mock.patch.object(QtCore, 'QProcess', return_value=process):
+            CfdTools.checkCfdDependencies(messages.append)
+        return messages
+
+    def test_bluecfd_lost_version_output(self):
+        for runtime in ['BlueCFD', 'BlueCFD2']:
+            messages = self.checkDependencies(runtime, "", b"4.15.2\n")
+            self.assertIn("gmsh version: 4.15.2", messages)
+            self.assertEqual("Completed CFD dependency check", messages[-1])
+
+    def test_unreadable_version(self):
+        for output in ["", "4", "unknown"]:
+            messages = self.checkDependencies('Posix', output)
+            self.assertIn("Unable to determine gmsh version", messages)
+            self.assertEqual("Completed CFD dependency check", messages[-1])
+
+    def test_old_version(self):
+        messages = self.checkDependencies('Posix', "2.10.0\n")
+        self.assertTrue(any(m.startswith("gmsh version is older") for m in messages))
 
 
 class BlockTest(unittest.TestCase):
